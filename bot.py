@@ -126,24 +126,27 @@ def migrate_data():
             reminders
         )
 
+COMMANDS_TEXT = (
+    "Команды:\n"
+    "/start — открыть приветствие\n"
+    "/helpR — показать все команды\n"
+    "/add — создать напоминание\n"
+    "/list — список напоминаний\n"
+    "/edit ID — изменить напоминание\n"
+    "/delete ID — удалить напоминание"
+)
+
+
 @dp.message(Command("start"))
-async def start(
-    message: Message
-):
+async def start(message: Message):
     migrate_data()
-    await message.answer(
-        "🎂 Бот напоминаний\n\n"
+    await message.answer(f"🎂 Бот напоминаний\n\n{COMMANDS_TEXT}")
 
-        "Команды:\n"
 
-        "/add — создать напоминание\n"
+@dp.message(Command("helpR"))
+async def show_help(message: Message):
+    await message.answer(COMMANDS_TEXT)
 
-        "/list — список\n"
-
-        "/edit ID — изменить\n"
-
-        "/delete ID — удалить"
-    )
 
 @dp.message(Command("add"))
 async def add_start(
