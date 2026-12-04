@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher
@@ -10,9 +11,11 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 
-TOKEN = "YOUR_TOKEN"
+TOKEN = os.environ.get("BOT_TOKEN")
+if not TOKEN:
+    raise SystemExit("Set the BOT_TOKEN environment variable.")
 
-DATA_FILE = Path("birthdays.json")
+DATA_FILE = Path(os.environ.get("BOT_DATA_FILE", "birthdays.json"))
 
 logging.basicConfig(
     level=logging.INFO
