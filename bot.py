@@ -708,21 +708,16 @@ async def reminder_checker():
                     if now.time() >= event_time:
                         should_send = True
             elif repeat == "yearly":
-                if (
-                    now.strftime("%d.%m")
-                    ==
-                    info["date"]
-                    and (
-                        not last_time
-                        or last_time.year != now.year
+                if last_time and last_time.year == now.year:
+                    continue
+                try:
+                    event = datetime.strptime(
+                        f"{info.get('date')}.{now.year} {info.get('time')}",
+                        "%d.%m.%Y %H:%M"
                     )
-                ):
-                    event_time = datetime.strptime(
-                        info["time"],
-                        "%H:%M"
-                    ).time()
-                    if now.time() >= event_time:
-                        should_send = True
+                except ValueError:
+                    continue
+                should_send = now.date() == event.date() and now >= event
             elif repeat == "once":
                 event = datetime.strptime(
                     f"{info['date']}.{now.year} {info['time']}",
