@@ -17,6 +17,20 @@ if not TOKEN:
 
 DATA_FILE = Path(os.environ.get("BOT_DATA_FILE", "birthdays.json"))
 
+WEEKDAYS = {
+    "1": "Понедельник",
+    "2": "Вторник",
+    "3": "Среда",
+    "4": "Четверг",
+    "5": "Пятница",
+    "6": "Суббота",
+    "7": "Воскресенье",
+}
+WEEKDAY_PROMPT = "📅 Выбери день недели:\n" + "\n".join(
+    f"{number} — {day}" for number, day in WEEKDAYS.items()
+)
+
+
 logging.basicConfig(
     level=logging.INFO
 )
@@ -31,6 +45,7 @@ class AddReminder(StatesGroup):
     time = State()
 
     month_day = State()
+    weekday = State()
 
     description = State()
 class EditReminder(StatesGroup):
@@ -83,6 +98,7 @@ def normalize_repeat(value):
     once
     hourly
     daily
+    weekly
     monthly
     yearly
     """
@@ -183,7 +199,8 @@ async def add_title(
 
         "4 — Каждый месяц\n"
 
-        "5 — Каждый год"
+        "5 — Каждый год\n"
+        "6 — Каждую неделю"
     )
     #Повтор напоминания
 @dp.message(AddReminder.repeat)
@@ -201,7 +218,8 @@ async def add_repeat(
 
         "4": "monthly",
 
-        "5": "yearly"
+        "5": "yearly",
+        "6": "weekly"
 
     }
     if message.text not in repeats:
@@ -216,7 +234,8 @@ async def add_repeat(
 
             "4 — Каждый месяц\n"
 
-            "5 — Каждый год"
+            "5 — Каждый год\n"
+            "6 — Каждую неделю"
         )
         return
     repeat = repeats[
@@ -246,6 +265,10 @@ async def add_repeat(
             "Например: 09:00"
         )
         return
+    if repeat == "weekly":
+        await state.set_state(AddReminder.weekday)
+        await message.answer(WEEKDAY_PROMPT)
+        return
     # Месяц
     if repeat == "monthly":
         await state.set_state(
@@ -274,6 +297,17 @@ async def add_repeat(
         )
         return
     
+@dp.message(AddReminder.weekday)
+async def add_weekday(message: Message, state: FSMContext):
+    if message.text not in WEEKDAYS:
+        await message.answer(WEEKDAY_PROMPT)
+        return
+
+    await state.update_data(weekday=message.text)
+    await state.set_state(AddReminder.time)
+    await message.answer("⏰ Во сколько напоминать?\nНапример: 09:00")
+
+
 @dp.message(AddReminder.month_day)
 async def add_month_day(
     message: Message,
@@ -389,6 +423,7 @@ async def add_description(
             data.get("date", ""),
         "month_day":
             data.get("month_day", ""),
+        "weekday": data.get("weekday"),
         "time":
             data.get("time", ""),
         "description":
@@ -423,7 +458,8 @@ async def list_reminders(
         "hourly": "Каждый час",
         "daily": "Каждый день",
         "monthly": "Каждый месяц",
-        "yearly": "Каждый год"
+        "yearly": "Каждый год",
+        "weekly": "Каждую неделю"
     }
     for rid, info in reminders.items():
         if info["chat_id"] != message.chat.id:
@@ -445,6 +481,8 @@ async def list_reminders(
             text += (
                 f"📅 {info['month_day']} число месяца\n"
             )
+        if repeat == "weekly" and info.get("weekday") in WEEKDAYS:
+            text += f"📅 {WEEKDAYS[info['weekday']]}\n"
         if info.get("time"):
             text += (
                 f"⏰ {info['time']}\n"
@@ -523,16 +561,18 @@ async def edit_start(
         )
         return
     await state.update_data(
-        edit_id=reminder_id
+        edit_id=reminder_id,
+        edit_weekly=reminder["repeat"] == "weekly"
     )
     await state.set_state(
         EditReminder.choose_field
     )
+    date_label = "День недели" if reminder["repeat"] == "weekly" else "Дату"
     await message.answer(
         "✏️ Что изменить?\n\n"
         "1 — Название\n"
         "2 — Повторение\n"
-        "3 — Дату\n"
+        f"3 — {date_label}\n"
         "4 — Время\n"
         "5 — Описание"
     )
@@ -559,6 +599,7 @@ async def edit_choose(
     await state.set_state(
         EditReminder.new_value
     )
+    data = await state.get_data()
     questions = {
         "1":
         "🎂 Новое название:",
@@ -570,7 +611,7 @@ async def edit_choose(
         "4 — Каждый месяц\n"
         "5 — Каждый год",
         "3":
-        "📅 Новая дата ДД.ММ:",
+        WEEKDAY_PROMPT if data.get("edit_weekly") else "📅 Новая дата ДД.ММ:",
         "4":
         "⏰ Новое время:",
         "5":
@@ -610,6 +651,11 @@ async def edit_save(
         reminder["repeat"] = repeats[
             message.text
         ]
+    elif field == "3" and reminder["repeat"] == "weekly":
+        if message.text not in WEEKDAYS:
+            await message.answer(WEEKDAY_PROMPT)
+            return
+        reminder["weekday"] = message.text
     elif field == "3":
         try:
             datetime.strptime(
@@ -690,6 +736,13 @@ async def reminder_checker():
                     )
                 if now - last_time >= timedelta(days=1):
                     should_send = True
+            elif repeat == "weekly":
+                if info.get("weekday") != str(now.isoweekday()):
+                    continue
+                if last_time and last_time.date() == now.date():
+                    continue
+                event_time = datetime.strptime(info["time"], "%H:%M").time()
+                should_send = now.time() >= event_time
             elif repeat == "monthly":
                 if (
                     now.day == int(
